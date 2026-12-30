@@ -13,7 +13,7 @@ from app.brokers import build_broker
 from app.brokers.base import Broker
 from app.config import Settings
 from app.log import setup_logging
-from app.notifier import Notifier, NullNotifier
+from app.notifier import Notifier, build_notifier
 from app.storage import Storage
 from app.worker import TradeWorker
 
@@ -38,7 +38,7 @@ def create_app(
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         storage = Storage(config.database_path, clock)
-        active_notifier = notifier or NullNotifier()
+        active_notifier = notifier or build_notifier(config)
         active_broker = broker or build_broker(config, storage)
         worker = TradeWorker(config, storage, active_broker, active_notifier, clock)
         app.state.services = webhook.Services(config, storage, worker, active_notifier, clock)
