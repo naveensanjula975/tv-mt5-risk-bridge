@@ -1,0 +1,85 @@
+//@version=6
+// EMA crossover with an ATR stop, for tv-mt5-risk-bridge.
+//
+// THIS IS A DEMO OF THE ALERT FORMAT, NOT A PROFITABLE STRATEGY.
+// It exists to show how to send alerts to the bridge. Do not trade real money with it.
+//
+// WARNING: never publish or share this script with your webhook secret in it. Leave the
+// default below empty, and type the secret into the script's settings on your own chart.
+strategy("EMA cross + ATR stop (alert format demo)", overlay = true, pyramiding = 0)
+
+// --- Inputs ---
+string secretInput   = input.string("", "Webhook secret", tooltip = "Letters and digits only. No alert is sent while this is empty. Never publish it.")
+string strategyInput = input.string("ema-cross-demo", "Strategy name", tooltip = "Do not use quotes or backslashes.")
+int    fastInput     = input.int(20, "Fast EMA", minval = 1)
+int    slowInput     = input.int(50, "Slow EMA", minval = 2)
+int    atrInput      = input.int(14, "ATR length", minval = 1)
+float  stopInput     = input.float(2.0, "Stop distance (ATR)", minval = 0.1, step = 0.1)
+float  targetInput   = input.float(3.0, "Target distance (ATR)", minval = 0.1, step = 0.1)
+float  riskInput     = input.float(0.5, "Risk per trade (%)", minval = 0.01, step = 0.1)
+
+// --- Signals ---
+// These are calculated on every bar, outside any condition, so their history is complete.
+float fastEma   = ta.ema(close, fastInput)
+float slowEma   = ta.ema(close, slowInput)
+float atr       = ta.atr(atrInput)
+bool  crossUp   = ta.crossover(fastEma, slowEma)
+bool  crossDown = ta.crossunder(fastEma, slowEma)
+
+// --- Alert message ---
+utcTime() =>
+    str.format_time(timenow, "yyyy-MM-dd", "UTC") + "T" + str.format_time(timenow, "HH:mm:ss", "UTC") + "Z"
+
+// The ID is the same every time for one bar and action, so the bridge can refuse duplicates.
+sendAlert(string action, float stopLoss, float takeProfit) =>
+    if secretInput != "" and barstate.isconfirmed
+        string alertId = strategyInput + "-" + syminfo.ticker + "-" + timeframe.period + "-" + str.tostring(time) + "-" + action
+        string message = '{"secret":"' + secretInput + '"'
+        message += ',"alert_id":"' + alertId + '"'
+        message += ',"timestamp":"' + utcTime() + '"'
+        message += ',"symbol":"' + syminfo.ticker + '"'
+        message += ',"action":"' + action + '"'
+        if action != "close"
+            message += ',"stop_loss":' + str.tostring(stopLoss, format.mintick)
+            message += ',"take_profit":' + str.tostring(takeProfit, format.mintick)
+            message += ',"risk_percent":' + str.tostring(riskInput)
+        message += ',"price":' + str.tostring(close, format.mintick)
+        message += ',"strategy":"' + strategyInput + '"}'
+        alert(message, alert.freq_once_per_bar_close)
+
+// --- Orders ---
+// On a reversal, the close is sent on the crossover bar and the new entry on a later bar, once
+// the position is flat. TradingView does not document the delivery order of two webhooks sent
+// at the same moment, so they are kept apart.
+var int pending = 0
+
+if barstate.isconfirmed and not na(atr)
+    if crossUp
+        pending := 1
+    else if crossDown
+        pending := -1
+
+    float position = strategy.position_size
+    if position != 0 and pending != 0
+        if math.sign(position) != pending
+            strategy.close_all()
+            sendAlert("close", na, na)
+        else
+            pending := 0
+    else if pending == 1
+        float stopLoss = close - atr * stopInput
+        float takeProfit = close + atr * targetInput
+        strategy.entry("Long", strategy.long)
+        strategy.exit("Long exit", "Long", stop = stopLoss, limit = takeProfit)
+        sendAlert("buy", stopLoss, takeProfit)
+        pending := 0
+    else if pending == -1
+        float stopLoss = close + atr * stopInput
+        float takeProfit = close - atr * targetInput
+        strategy.entry("Short", strategy.short)
+        strategy.exit("Short exit", "Short", stop = stopLoss, limit = takeProfit)
+        sendAlert("sell", stopLoss, takeProfit)
+        pending := 0
+
+plot(fastEma, "Fast EMA", color.teal)
+plot(slowEma, "Slow EMA", color.orange)
