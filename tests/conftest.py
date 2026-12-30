@@ -53,3 +53,38 @@ def make_settings(tmp_path: Path) -> Callable[..., Settings]:
 @pytest.fixture
 def settings(make_settings: Callable[..., Settings]) -> Settings:
     return make_settings()
+
+
+class RecordingNotifier:
+    """Keeps messages so tests can check them."""
+
+    def __init__(self) -> None:
+        self.messages: list[str] = []
+
+    def notify(self, text: str) -> None:
+        self.messages.append(text)
+
+    def close(self) -> None:
+        pass
+
+
+@pytest.fixture
+def notifier() -> RecordingNotifier:
+    return RecordingNotifier()
+
+
+def alert_body(clock: Clock, alert_id: str = "a-1", **changes: object) -> dict[str, object]:
+    """A valid buy alert as TradingView would send it. Pass None to leave a field out."""
+    body: dict[str, object] = {
+        "secret": SECRET,
+        "alert_id": alert_id,
+        "timestamp": clock().isoformat(),
+        "symbol": "XAUUSD",
+        "action": "buy",
+        "stop_loss": 1990,
+        "take_profit": 2030,
+        "risk_percent": 1,
+        "strategy": "demo",
+        "price": 2000,
+    }
+    return {key: value for key, value in (body | changes).items() if value is not None}

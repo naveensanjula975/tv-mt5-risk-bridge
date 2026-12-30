@@ -64,6 +64,8 @@ def _parse_iso_timestamp(value: Any) -> datetime:
 
 Timestamp = Annotated[datetime, BeforeValidator(_parse_iso_timestamp)]
 PositiveDecimal = Annotated[Decimal, Field(gt=0, allow_inf_nan=False)]
+# Alert numbers come from outside, so their size is limited as well.
+AlertNumber = Annotated[Decimal, Field(gt=0, max_digits=20, allow_inf_nan=False)]
 ShortText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
 
 
@@ -78,10 +80,10 @@ class Alert(BaseModel):
     symbol: ShortText
     action: Action
     strategy: ShortText
-    stop_loss: PositiveDecimal | None = None
-    take_profit: PositiveDecimal | None = None
-    risk_percent: PositiveDecimal | None = None
-    price: PositiveDecimal | None = None
+    stop_loss: AlertNumber | None = None
+    take_profit: AlertNumber | None = None
+    risk_percent: AlertNumber | None = None
+    price: AlertNumber | None = None
 
     @field_validator("symbol")
     @classmethod
