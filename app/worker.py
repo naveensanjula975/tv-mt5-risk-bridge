@@ -127,6 +127,10 @@ class TradeWorker:
                 self._report("error", f"Broker connection lost: {exc}")
             else:
                 logger.warning("Broker is not available: %s", exc)
+        except Exception:
+            # Keep going: queued alerts, above all close alerts, must still be processed.
+            self._broker_connected = False
+            logger.exception("The broker check failed")
 
     def process_next(self) -> bool:
         """Process the oldest pending alert. Returns False when there is none."""

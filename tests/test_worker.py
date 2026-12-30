@@ -271,3 +271,37 @@ def test_interrupted_alert_is_flagged_and_not_resent(storage, worker, broker, no
     assert "needs review" in notifier.messages[0]
     assert worker.process_next() is False
     assert broker.opened == []
+
+
+def test_lost_and_restored_broker_connection(worker, broker, notifier):
+    worker.check_broker()
+    broker.fail["connect"] = BrokerError("offline")
+    worker.check_broker()
+    worker.check_broker()
+    assert notifier.messages == ["Broker connection lost: offline"]
+    assert worker.broker_connected is False
+
+
+def test_error_before_sending_fails_without_an_order(process, storage, broker, monkeypatch):
+    def fail(*_args, **_kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(storage, "start_order", fail)
+    assert process().status is AlertStatus.FAILED
+    assert broker.opened == []
+
+
+def test_error_after_sending_needs_review(process, storage, broker, monkeypatch):
+    def fail(*_args, **_kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(storage, "finish_order", fail)
+    assert process().status is AlertStatus.NEEDS_REVIEW
+    assert len(broker.opened) == 1
+
+
+def test_unexpected_error_in_the_broker_check_does_not_stop_the_worker(worker, broker):
+    worker.check_broker()
+    broker.fail["account_info"] = RuntimeError("bug")
+    worker.check_broker()
+    assert worker.broker_connected is False
